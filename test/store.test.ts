@@ -77,6 +77,35 @@ describe("frames", () => {
     expect(s.getFrame(frame.id)).toEqual(again);
   });
 
+  test("updateFrameHtml archives the previous html and hides it from listFrames", () => {
+    const s = store();
+    const frame = s.createFrame({ html: "<p>v1</p>", name: "Home", width: 800, height: 600 });
+    const v2 = s.updateFrameHtml(frame.id, "<p>v2</p>", { name: "Home v2", width: 900 });
+    const v3 = s.updateFrameHtml(v2.id, "<p>v3</p>");
+
+    expect(s.listFrames()).toHaveLength(1);
+    expect(s.getFrame(frame.id).html).toBe("<p>v3</p>");
+    expect(s.getFrameVersion(frame.id, 3)).toEqual(v3);
+    expect(s.getFrameVersion(frame.id, 1)).toMatchObject({
+      html: "<p>v1</p>",
+      name: "Home",
+      width: 800,
+      height: 600,
+      version: 1,
+    });
+    expect(s.getFrameVersion(frame.id, 2)).toMatchObject({
+      html: "<p>v2</p>",
+      name: "Home v2",
+      width: 900,
+      version: 2,
+    });
+    expect(() => s.getFrameVersion(frame.id, 99)).toThrow(`frame ${frame.id} has no version 99`);
+
+    s.deleteFrame(frame.id);
+    const left = s.db.query("SELECT COUNT(*) AS n FROM frame_versions").get() as { n: number };
+    expect(left.n).toBe(0);
+  });
+
   test("updateFrameHtml on an unknown id throws instead of creating", () => {
     const s = store();
     expect(() => s.updateFrameHtml("frm_000000000000", "<p>x</p>")).toThrow(

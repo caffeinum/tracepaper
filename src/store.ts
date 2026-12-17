@@ -102,6 +102,17 @@ CREATE TABLE IF NOT EXISTS frame_shares (
   expiresAt    TEXT    NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS frame_versions (
+  frameId   TEXT    NOT NULL REFERENCES frames(id) ON DELETE CASCADE,
+  version   INTEGER NOT NULL,
+  html      TEXT    NOT NULL,
+  name      TEXT    NOT NULL,
+  width     REAL    NOT NULL,
+  height    REAL    NOT NULL,
+  createdAt TEXT    NOT NULL,
+  PRIMARY KEY (frameId, version)
+);
+
 `;
 
 // Indexes are created after migrate(): CREATE TABLE IF NOT EXISTS is a no-op on a db written by
@@ -374,7 +385,23 @@ export class Store {
 
   updateFrameHtml(frameId: string, html: string, patch: UpdateFramePatch = {}): Frame {
     return this.db.transaction(() => {
-      this.getFrame(frameId); // throws on an unknown id before anything is written
+      const current = this.getFrame(frameId); // throws on an unknown id before anything is written
+      // Archive the html about to be overwritten. The INSERT and the version bump share this
+      // immediate transaction, so a second writer waits and archives the new row, not a second copy of v.
+      this.db
+        .query(
+          `INSERT INTO frame_versions (frameId, version, html, name, width, height, createdAt)
+           VALUES ($frameId, $version, $html, $name, $width, $height, $createdAt)`,
+        )
+        .run({
+          $frameId: current.id,
+          $version: current.version,
+          $html: current.html,
+          $name: current.name,
+          $width: current.width,
+          $height: current.height,
+          $createdAt: current.updatedAt,
+        });
       // `version = version + 1` in SQL, and only the named columns written, so two concurrent
       // pushes to one frame cannot both read version v and both write v+1, losing one html.
       const row = this.db
@@ -410,6 +437,39 @@ export class Store {
     const row = this.db.query("SELECT * FROM frames WHERE id = ?").get(id) as FrameRow | null;
     if (row === null) throw new Error(`unknown frame: ${id} — call list_frames for the current frame ids, or omit frameId to create a new frame.`);
     return FrameSchema.parse(row);
+  }
+
+  /**
+   * The live frame when `version` is the current one. Otherwise the archived html from the
+   * overwrite that replaced it. A version that was never snapshotted throws — v1 of a frame
+   * that has never been updated is the live row, not an archive.
+   */
+  getFrameVersion(id: string, version: number): Frame {
+    const live = this.getFrame(id);
+    if (version === live.version) return live;
+    const row = this.db
+      .query(
+        `SELECT html, name, width, height, createdAt
+           FROM frame_versions
+          WHERE frameId = ? AND version = ?`,
+      )
+      .get(id, version) as
+      | { html: string; name: string; width: number; height: number; createdAt: string }
+      | null;
+    if (row === null) {
+      throw new Error(
+        `frame ${id} has no version ${version} — current is v${live.version}. call get_frame without version for the live html.`,
+      );
+    }
+    return FrameSchema.parse({
+      ...live,
+      html: row.html,
+      name: row.name,
+      width: row.width,
+      height: row.height,
+      version,
+      updatedAt: row.createdAt,
+    });
   }
 
   hasFrame(id: string): boolean {

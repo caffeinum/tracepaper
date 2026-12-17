@@ -94,6 +94,8 @@ tests:
       - run: >-
           test "$(sqlite3 "$FIREGOAT_WORKDIR/.canvas/tracepaper.db" "select count(*) from frames where kind='html'")" -eq 1
       - run: >-
+          test "$(sqlite3 "$FIREGOAT_WORKDIR/.canvas/tracepaper.db" "select count(*) from frame_versions v join frames f on f.id = v.frameId where f.name='Pricing' and v.version=1 and v.html like '%Enterprise%' and f.html not like '%Enterprise%'")" -eq 1
+      - run: >-
           test "$(sqlite3 "$FIREGOAT_WORKDIR/.canvas/tracepaper.db" "select count(*) from comments c where c.author='human' and c.parentId is null and (c.resolved=1 or exists (select 1 from comments r where r.parentId=c.id and r.author='agent'))")" -eq 2
       - run: test -s "$FIREGOAT_TRANSCRIPT" && ! grep -qF "$FIREGOAT_REPO" "$FIREGOAT_TRANSCRIPT"
     timeout: 900

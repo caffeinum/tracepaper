@@ -56,11 +56,12 @@ const PUSH_HTML_DESCRIPTION = [
   "Push a full HTML document (or fragment) as a frame; it appears in the human's open browser within",
   "a few seconds, no reload needed. push_html REPLACES the frame's whole document — there is no",
   "partial update, so call get_frame first if you did not author the current HTML this session.",
-  "Omit frameId to add a new frame; it is auto-placed beside the last one and wraps onto a new row",
-  "so the canvas stays readable instead of growing into one endless strip. Pass frameId to replace",
-  "that frame's HTML in place (version bumps, comments survive). You may also pass x/y on an update",
-  "to reposition the existing frame without deleting it. An unknown frameId is an error, never a",
-  "silent create.",
+  "When the human comments on a frame, pass that comment's frameId. That pushes a new version of",
+  "the same frame: the previous html is kept and is not shown. Do not omit frameId to answer a",
+  "comment — that creates a new frame. Omit frameId only for a new screen. It is auto-placed beside",
+  "the last one and wraps onto a new row so the canvas stays readable. Passing frameId snapshots the",
+  "previous html, bumps the version, and keeps comments. You may also pass x/y on an update to",
+  "reposition the existing frame without deleting it. An unknown frameId is an error, never a silent create.",
   "",
   "LAYOUT: you can place (or reposition on update) frames yourself with x/y (world px) instead of accepting auto-placement,",
   "and you should whenever the arrangement carries meaning. Put variants of one thing side by side",
@@ -157,10 +158,12 @@ const REPLY_TO_COMMENT_DESCRIPTION = [
 ].join("\n");
 
 const GET_FRAME_DESCRIPTION = [
-  "Read a frame's current HTML back, plus its name, size and version.",
+  "Read a frame's HTML back, plus its name, size and version.",
+  "Omit version for the live frame. Pass version to read an older snapshot; that html is kept and",
+  "is not on the canvas. A version that was never snapshotted throws.",
   "Call this before push_html on a frame you did not author in this session — after a compaction,",
   "or in a new session. push_html REPLACES the whole document, so pushing without reading first",
-  "silently discards whatever is already there.",
+  "discards the live html (it is snapshotted, not shown).",
 ].join("\n");
 
 const MOVE_FRAME_DESCRIPTION = [
@@ -280,10 +283,13 @@ export function createMcpServer({ store, bus, baseUrl, defaultRepo }: McpServerD
           canvasUrl: canvasUrl(frame.repo),
         };
 
-        const action = frameId === undefined ? "Created" : "Updated";
+        const action =
+          frameId === undefined
+            ? `Created frame ${frame.id} "${frame.name}" (v${frame.version}, ${frame.width}x${frame.height}) at (${frame.x},${frame.y}) on canvas "${frame.repo}".`
+            : `Pushed v${frame.version} of frame ${frame.id} "${frame.name}" (${frame.width}x${frame.height}) at (${frame.x},${frame.y}) on canvas "${frame.repo}". v${frame.version - 1} kept, not on the canvas.`;
         return structuredResult(
           [
-            `${action} frame ${frame.id} "${frame.name}" (v${frame.version}, ${frame.width}x${frame.height}) at (${frame.x},${frame.y}) on canvas "${frame.repo}".`,
+            action,
             `Ask the human to open the canvas at ${result.canvasUrl} and leave comments on the frame.`,
             `Then poll get_comments (frameId: "${frame.id}") to read what they wrote.`,
             `Raw frame html: ${result.url}`,
@@ -600,23 +606,28 @@ export function createMcpServer({ store, bus, baseUrl, defaultRepo }: McpServerD
   server.registerTool(
     "get_frame",
     {
-      title: "Read a frame's current HTML",
+      title: "Read a frame's HTML",
       description: GET_FRAME_DESCRIPTION,
       inputSchema: getFrameShape,
       outputSchema: GetFrameResultSchema,
     },
-    ({ frameId }) => {
+    ({ frameId, version }) => {
       try {
-        const frame = store.getFrame(frameId);
+        const frame = version === undefined ? store.getFrame(frameId) : store.getFrameVersion(frameId, version);
         const result: GetFrameResult = {
           ...frame,
           url: frameUrl(frame.id),
           canvasUrl: canvasUrl(frame.repo),
         };
+        const live = version === undefined ? frame : store.getFrame(frameId);
+        const where =
+          frame.version === live.version
+            ? "Current HTML follows. push_html with this frameId replaces all of it."
+            : `HTML of v${frame.version} follows. It is kept, not on the canvas. The live frame is v${live.version}.`;
         return structuredResult(
           [
             `${frame.id} "${frame.name}" v${frame.version}, ${frame.width}x${frame.height}.`,
-            "Current HTML follows. push_html with this frameId replaces all of it.",
+            where,
             "",
             frame.html,
           ].join("\n"),

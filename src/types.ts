@@ -210,6 +210,12 @@ export type ReplyToCommentInput = z.infer<typeof ReplyToCommentInputSchema>;
 
 export const getFrameShape = {
   frameId: z.string(),
+  version: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe("Version to read. Omit for the live frame. A version that was never snapshotted throws."),
 };
 export const GetFrameInputSchema = z.object(getFrameShape);
 export type GetFrameInput = z.infer<typeof GetFrameInputSchema>;

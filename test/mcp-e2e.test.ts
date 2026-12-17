@@ -7,6 +7,7 @@
  * in the transport, the tool registration, or the process lifecycle fails here.
  */
 import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -252,7 +253,32 @@ test("push_html with the same frameId updates in place, bumps version, adds no f
     expect(only).not.toHaveProperty("html");
 
     expect(await (await fetch(first.url)).text()).toContain("<p>v3</p>");
+    expect(await (await fetch(first.url)).text()).not.toContain("<p>v1</p>");
     expect(await s.json("/api/health")).toMatchObject({ frames: 1 });
+
+    const db = new Database(s.dbPath, { readonly: true });
+    try {
+      const archived = db
+        .query("SELECT version, html FROM frame_versions WHERE frameId = ? ORDER BY version")
+        .all(first.frameId) as { version: number; html: string }[];
+      expect(archived).toEqual([
+        { version: 1, html: "<p>v1</p>" },
+        { version: 2, html: "<p>v2</p>" },
+      ]);
+    } finally {
+      db.close();
+    }
+
+    const old = await s.call("get_frame", { frameId: first.frameId, version: 1 });
+    expect(old.isError).toBeUndefined();
+    expect(textOf(old)).toContain("<p>v1</p>");
+    expect(textOf(old)).toContain("not on the canvas");
+    expect((old.structuredContent as { html: string; version: number }).html).toBe("<p>v1</p>");
+    expect((old.structuredContent as { version: number }).version).toBe(1);
+
+    const missing = await s.call("get_frame", { frameId: first.frameId, version: 99 });
+    expect(missing.isError).toBe(true);
+    expect(textOf(missing)).toContain("has no version 99");
   });
 });
 
