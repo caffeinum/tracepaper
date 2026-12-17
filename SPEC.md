@@ -96,8 +96,10 @@ The one tool the agent draws with.
 - No `frameId` → creates a new frame. Auto-placement fills a row and wraps to the next
   once the row passes ~4400 world px, so a canvas does not become one endless strip.
   `x`/`y` override it for deliberate grouping.
-- With `frameId` → replaces that frame's html in place, bumps `version`. Comments
-  survive (they are anchored to the frame, not the DOM).
+- With `frameId` → replaces that frame's html in place, stores the previous html
+  (not shown), bumps `version`. Comments survive (they are anchored to the frame,
+  not the DOM). Read the stored html with `get_frame` `version` if you need it.
+  Do not omit `frameId` to answer a comment — that creates a new frame.
 - Unknown `frameId` → **error**, not a silent create.
 
 Returns `{ frameId, name, version, url, canvasUrl }` plus a human-readable line
@@ -141,9 +143,11 @@ posts it as an agent reply so the human sees what was done.
 `"agent"`. This is how the agent talks back inside the canvas.
 
 ### `get_frame`
-`{ frameId: string }` → the frame's current html, name, size and version. `push_html`
-replaces a frame's whole document, so an agent that did not author the current html
-this session must read it back first or it silently discards the design.
+`{ frameId: string, version?: number }` → that version's html, name, size and version.
+Omit `version` for the live frame. Pass it to read a stored snapshot; a version that was
+never snapshotted throws. `push_html` replaces the live document, but the previous html
+is stored and not shown. Read it back with `version` if you need the old design. Do not
+create a new frame to answer a comment — pass that comment's `frameId`.
 
 ### `delete_frame`
 `{ frameId: string }` — removes a frame and its comments. Refuses while any unresolved

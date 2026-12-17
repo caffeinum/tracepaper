@@ -356,9 +356,10 @@ test("the product loop: a human pin posted over HTTP comes back through get_comm
     expect(read.cursor).toMatch(/^cur_\d+$/);
 
     // the human-readable half an agent actually reads
-    expect(textOf(await s.call("get_comments", { frameId: frame.frameId }))).toContain(
-      "the heading is too tight",
-    );
+    const commentText = textOf(await s.call("get_comments", { frameId: frame.frameId }));
+    expect(commentText).toContain("the heading is too tight");
+    expect(commentText).toContain("push_html with that comment's frameId");
+    expect(commentText).toContain("not destroying it");
 
     // a comment left on v2 records v2
     await s.pushHtml({ frameId: frame.frameId, html: "<main>loop v2</main>" });

@@ -157,13 +157,15 @@ const REPLY_TO_COMMENT_DESCRIPTION = [
   "your own replies as new feedback.",
 ].join("\n");
 
+const EDIT_IN_PLACE =
+  "To edit a frame the human commented on, push_html with that comment's frameId. The previous html is stored as a version and is not shown, so you are not destroying it. get_frame with version reads it back. Do not create a new frame to answer a comment.";
+
 const GET_FRAME_DESCRIPTION = [
   "Read a frame's HTML back, plus its name, size and version.",
   "Omit version for the live frame. Pass version to read an older snapshot; that html is kept and",
   "is not on the canvas. A version that was never snapshotted throws.",
-  "Call this before push_html on a frame you did not author in this session — after a compaction,",
-  "or in a new session. push_html REPLACES the whole document, so pushing without reading first",
-  "discards the live html (it is snapshotted, not shown).",
+  "Call this before push_html on a frame you did not author this session. The live html is replaced,",
+  "but the previous version is stored. Pass version to read it back. You are not destroying it.",
 ].join("\n");
 
 const MOVE_FRAME_DESCRIPTION = [
@@ -248,6 +250,7 @@ export function createMcpServer({ store, bus, baseUrl, defaultRepo }: McpServerD
         "share_frame publishes one frame's HTML as a Cloudflare Drop page and returns the live url,",
         "the claim url, and when that preview expires. Give the claim url only to the human.",
         "reply_to_comment and resolve_comment close the loop.",
+        EDIT_IN_PLACE,
       ].join(" "),
     },
   );
@@ -413,6 +416,7 @@ export function createMcpServer({ store, bus, baseUrl, defaultRepo }: McpServerD
             comment.resolved
               ? "Resolved. reply_to_comment re-opens the thread."
               : "Reply with reply_to_comment, or resolve_comment once you have acted on it.",
+            EDIT_IN_PLACE,
             `Canvas: ${canvasUrl(frame.repo)}`,
           ].join("\n"),
           result,
@@ -464,8 +468,9 @@ export function createMcpServer({ store, bus, baseUrl, defaultRepo }: McpServerD
               : `Nothing new since that cursor. ${open} thread(s) from the human are still unresolved — call get_comments without \`since\` to re-read them. If that is 0, the human has not written anything new: wait ~30s and poll again.`
             : `${comments.length} comment(s)${mine === 0 ? "" : ` (${mine} your own replies)`}, oldest first. Pass since: "${result.cursor}" next poll. Canvas: ${canvasUrl(scope)}`;
 
+        const nudge = comments.length > 0 || open > 0 ? `\n${EDIT_IN_PLACE}` : "";
         return structuredResult(
-          [header, ...comments.map((c) => describeComment(c, byId.get(c.frameId)))].join("\n"),
+          [header, ...comments.map((c) => describeComment(c, byId.get(c.frameId))), nudge].join("\n"),
           result,
         );
       } catch (error) {
